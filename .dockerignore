@@ -1,0 +1,13 @@
+.git
+.venv
+.venv_anterior
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+outputs/*
+!outputs/.gitkeep
+data/videos/*
+!data/videos/.gitkeep
+tools/cloudflared.exe

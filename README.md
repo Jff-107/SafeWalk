@@ -1,5 +1,9 @@
 # SafeWalk — videos, cámaras y análisis de datos
 
+## Docker y Ngrok
+
+Para construir SafeWalk en Docker, persistir los resultados y exponer la demo protegida mediante Ngrok en Windows, sigue [GUIA_DOCKER_NGROK.txt](GUIA_DOCKER_NGROK.txt). La guía incluye la preparación de `.env`, el inicio y detención del contenedor, el túnel HTTPS y la generación del enlace/QR de vinculación.
+
 ## Mejoras recientes: detección y reproducción
 
 El panel separa **videos grabados** (`/videos`) y **cámara en vivo** (`/en-vivo`). Ambos usan YOLOv8 para personas, bicicletas, autos, motocicletas, buses y camiones. Las cifras de peatones y vehículos indican detecciones del último fotograma analizado; los cruces se cuentan aparte cuando una trayectoria atraviesa la línea. SQLite guarda una muestra cada segundo y también cuando cambia el conteo.

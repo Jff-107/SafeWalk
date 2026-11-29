@@ -1,0 +1,177 @@
+SAFEWALK: DOCKER + NGROK (WINDOWS / POWERSHELL)
+================================================
+
+Que se prepara
+--------------
+- Docker construye una imagen con Python 3.11, las dependencias y SafeWalk.
+- La imagen copia yolov8n.pt desde la raiz del repositorio a
+  /app/data/models/yolov8n.pt, que es la ruta que espera el analisis.
+- Docker publica SafeWalk en el puerto local 5000, solo accesible desde esta
+  computadora. Los datos de outputs y los videos subidos se conservan fuera
+  del contenedor en las carpetas del proyecto.
+- Ngrok crea el enlace HTTPS publico y reenvia las solicitudes al puerto 5000.
+- SAFEWALK_MOBILE_KEY protege el panel y las APIs. El enlace lleva la clave
+  despues de #; no compartas ese enlace con personas no autorizadas.
+
+Requisitos
+----------
+1. Instala y abre Docker Desktop. Espera hasta que indique que Docker esta en
+   ejecucion.
+2. Ngrok debe estar instalado y autenticado en esta computadora. El authtoken
+   se configura una sola vez con:
+
+       ngrok config add-authtoken "TU_AUTHTOKEN"
+
+   No pegues el authtoken en el codigo ni lo subas al repositorio. Si ya lo
+   configuraste, omite este paso. Si el token se compartio, renuévalo desde
+   tu cuenta Ngrok y configura el nuevo localmente.
+
+Preparacion (una sola vez)
+--------------------------
+Abre PowerShell en la carpeta SafeWalk. Si hace falta, entra con:
+
+    cd "B:\Utp\Ciclo VIII AGOSTO 2026\Innovacion Final\SafeWalk"
+
+Copia la plantilla y reemplaza sus dos valores de ejemplo con claves aleatorias.
+Ejecuta este bloque en esa misma ventana:
+
+    Copy-Item .env.example .env
+    $swSecret = (& .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))").Trim()
+    $swMobile = (& .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))").Trim()
+    $envLines = Get-Content .env
+    $envLines = $envLines -replace '^SAFEWALK_SECRET_KEY=.*$', "SAFEWALK_SECRET_KEY=$swSecret"
+    $envLines = $envLines -replace '^SAFEWALK_MOBILE_KEY=.*$', "SAFEWALK_MOBILE_KEY=$swMobile"
+    $envLines | Set-Content -Encoding ascii .env
+
+El archivo .env es local y esta excluido de Git y de la imagen Docker. No lo
+compartas. La carpeta outputs ya existe en el proyecto.
+
+Iniciar SafeWalk en Docker
+--------------------------
+En la primera ejecucion, Docker descargara la imagen base y las dependencias,
+por lo que necesita Internet y puede tardar varios minutos. En PowerShell:
+
+    docker compose up --build -d
+
+Comprueba el estado:
+
+    docker compose ps
+    docker compose logs -f safewalk
+
+Sal de los logs con Ctrl+C; el contenedor sigue encendido porque se inicio con
+-d. El servidor local escucha en http://127.0.0.1:5000.
+
+Abrir el panel en la laptop
+---------------------------
+En otra linea de PowerShell, construye el enlace local protegido y copialo en
+el navegador de la laptop:
+
+    $swMobile = (Get-Content .env | Where-Object { $_ -match '^SAFEWALK_MOBILE_KEY=' }).Split('=',2)[1]
+    "http://127.0.0.1:5000/vincular?panel=1#$swMobile"
+
+Para abrirlo, copia la URL que imprime PowerShell y pegala en el navegador.
+La parte despues de # es la clave privada de vinculacion.
+
+Publicar con Ngrok
+------------------
+Deja Docker corriendo. Abre una segunda ventana de PowerShell y ejecuta:
+
+    ngrok http 5000
+
+Ngrok mostrara una direccion Forwarding que empieza con https://. Deja esa
+ventana abierta. Abre una tercera ventana de PowerShell en la carpeta SafeWalk
+(o usa la primera ventana) y guarda la URL publica en la configuracion que
+lee SafeWalk para generar el QR:
+
+    $publicUrl = (Read-Host "Pega solo la URL HTTPS de Ngrok, sin ruta final").TrimEnd('/')
+    @{ url = $publicUrl } | ConvertTo-Json -Compress | Set-Content -Encoding ascii .\outputs\ngrok.json
+
+El panel local mostrara el QR y el enlace para el celular. Tambien puedes
+construir el enlace manualmente:
+
+    $swMobile = (Get-Content .env | Where-Object { $_ -match '^SAFEWALK_MOBILE_KEY=' }).Split('=',2)[1]
+    "$publicUrl/vincular#$swMobile"
+
+Abre el enlace en el navegador del telefono, autoriza el acceso a la camara y
+pulsa Conectar y transmitir. En el plan gratuito Ngrok puede mostrar una
+advertencia antes de SafeWalk; confirma que deseas continuar. HTTPS permite
+que el navegador del telefono use la camara.
+
+Detener y volver a iniciar
+--------------------------
+- En la ventana de Ngrok: Ctrl+C. Esto cierra el enlace publico.
+- Detener SafeWalk: desde la carpeta del proyecto ejecuta:
+
+      docker compose down
+
+- Los archivos bajo outputs y data/videos/uploads se conservan en el proyecto.
+- La proxima vez, inicia el contenedor con docker compose up -d. Si cambias el
+  codigo o las dependencias, usa docker compose up --build -d.
+- El dominio HTTPS y el QR pueden cambiar en la proxima sesion. Vuelve a pegar
+  la URL actual de Ngrok en outputs/ngrok.json.
+
+Iniciar despues de reiniciar la laptop
+--------------------------------------
+1. Abre Docker Desktop y espera a que indique que esta en ejecucion.
+2. Abre PowerShell en la carpeta SafeWalk. No vuelvas a generar .env si ya
+   existe; ahi se guardan las claves de esta instalacion.
+3. Comprueba Docker y levanta SafeWalk:
+
+       docker compose ps
+       docker compose up -d
+       docker compose ps
+
+   Si dice que no hay imagen o cambiaste el proyecto, usa:
+
+       docker compose up --build -d
+
+4. Abre otra PowerShell en la carpeta SafeWalk y crea el tunel:
+
+       ngrok http 5000
+
+   Deja esa ventana abierta. Copia la URL HTTPS que Ngrok muestra.
+5. En la primera PowerShell, pega la URL y genera los enlaces del panel y del
+   celular:
+
+       $publicUrl = (Read-Host "Pega la URL HTTPS actual de Ngrok").TrimEnd('/')
+       @{ url = $publicUrl } | ConvertTo-Json -Compress | Set-Content -Encoding ascii .\outputs\ngrok.json
+       $swMobile = (Get-Content .env | Where-Object { $_ -match '^SAFEWALK_MOBILE_KEY=' }).Split('=',2)[1]
+       "$publicUrl/vincular?panel=1#$swMobile"
+       "$publicUrl/vincular#$swMobile"
+
+6. Abre el primer enlace en la laptop y el segundo en el celular. Si Ngrok
+   muestra su advertencia gratuita, pulsa Visit Site/Continue.
+
+Como interpretar 200 y 401
+--------------------------
+- 200 OK significa que esa solicitud fue aceptada.
+- 401 UNAUTHORIZED significa que esa solicitud no tiene una sesion vinculada.
+- Si ves ambos codigos, cierra las pestañas viejas de SafeWalk y vuelve a abrir
+  los enlaces actuales con la clave. No abras la raiz de Ngrok sin el enlace de
+  vinculacion. La laptop y el celular deben abrir cada uno su enlace.
+- Si la pantalla funciona y solo quedan 401 de una pestaña antigua, son
+  peticiones de ese cliente no vinculado. Revisa que en la pestaña activa las
+  solicitudes /api/dashboard y /api/tendencias respondan 200.
+- No publiques capturas ni enlaces que contengan la clave despues de #.
+
+Resolucion de problemas
+-----------------------
+- Docker no responde: abre Docker Desktop y espera a que termine de iniciar.
+- Puerto 5000 ocupado: cierra otra aplicacion SafeWalk o cambia el puerto de
+  host en compose.yaml (por ejemplo, 5001:5000); en ese caso usa ngrok http
+  5001.
+- ERR_NGROK_334: hay otra sesion Ngrok activa para el mismo dominio. Cierra la
+  ventana/sesion anterior de Ngrok con Ctrl+C y vuelve a intentar.
+- No aparece el QR: confirma que outputs/ngrok.json contiene la URL HTTPS
+  actual y que el valor SAFEWALK_MOBILE_CONFIG apunta a /app/outputs/ngrok.json.
+- El modelo no carga: confirma que yolov8n.pt esta en la raiz del proyecto y
+  reconstruye con docker compose up --build -d.
+
+Notas
+-----
+- SafeWalk y YOLO se ejecutan dentro de Docker; el navegador del celular envia
+  las imagenes por HTTPS a traves de Ngrok.
+- Se requiere una conexion a Internet para descargar la imagen base al primer
+  build y para el tunel publico. YOLO procesa en CPU dentro del contenedor.
+- Este montaje es para demostracion. La clave compartida es una vinculacion
+  simple; no equivale a cuentas y roles para un servicio de produccion.

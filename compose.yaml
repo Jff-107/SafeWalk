@@ -1,0 +1,12 @@
+services:
+  safewalk:
+    build: .
+    container_name: safewalk
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./outputs:/app/outputs
+      - ./data/videos/uploads:/app/data/videos/uploads
+    restart: unless-stopped
