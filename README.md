@@ -91,7 +91,23 @@ winget install --id Cloudflare.cloudflared --exact
 
 Si cloudflared ya está en `tools/`, omite la instalación con winget. El parámetro `--check` comprueba dependencias sin publicar el servidor.
 
-Si no aparece el QR, abre el panel desde el enlace **para laptop** de la terminal del modo móvil; el panel normal en el puerto 5000 pertenece a otra instancia. Si el teléfono bloquea la cámara, abre el enlace en su navegador completo, revisa el permiso y cierra otras apps que la estén usando. Si el túnel no inicia, revisa la conexión y posibles archivos de configuración previos de cloudflared. Un túnel temporal puede tardar algunos segundos en responder.
+#### Publicar una demo con Ngrok
+
+También puedes usar Ngrok en Windows. Instálalo desde [la página oficial](https://ngrok.com/download/windows), crea una cuenta gratuita y configura el authtoken en tu propio equipo (no lo compartas ni lo guardes en el proyecto):
+
+```powershell
+ngrok config add-authtoken "TU_AUTHTOKEN"
+.venv\Scripts\python.exe iniciar_ngrok.py --check
+.venv\Scripts\python.exe iniciar_ngrok.py
+```
+
+El lanzador inicia SafeWalk en `127.0.0.1:5050`, abre un túnel HTTPS de Ngrok y muestra un enlace temporal de vinculación. Ábrelo en laptop o celular. La terminal debe permanecer abierta; `Ctrl+C` cierra SafeWalk y el túnel. Ngrok requiere cuenta y authtoken para publicar una página web. Cada sesión genera una clave aleatoria nueva; comparte el enlace únicamente con las personas que deban entrar. La aplicación queda protegida por la vinculación de SafeWalk, pero este modo es para demostración y no reemplaza usuarios y roles de producción.
+
+El lanzador está en `iniciar_ngrok.py`. La clave y configuración del enlace se guardan solo durante la sesión, en una carpeta temporal dentro de `outputs`, y se eliminan al cerrar el proceso. `app.py` aplica la barrera de vinculación y valida los dominios de Ngrok para generar el QR. El túnel expone temporalmente el contenido local de SafeWalk; no se necesita contratar un servidor ni abrir puertos del router.
+
+Si no aparece el QR, abre el enlace de la terminal en laptop o celular. Si el teléfono bloquea la cámara, abre el enlace en su navegador completo, revisa el permiso y cierra otras apps que la estén usando. Si el túnel no inicia, verifica el authtoken y la conexión.
+
+Si no aparece el QR en el modo Cloudflare, abre el panel desde el enlace **para laptop** de la terminal del modo móvil; el panel normal en el puerto 5000 pertenece a otra instancia. Si el teléfono bloquea la cámara, abre el enlace en su navegador completo, revisa el permiso y cierra otras apps que la estén usando. Si el túnel no inicia, revisa la conexión y posibles archivos de configuración previos de cloudflared. Un túnel temporal puede tardar algunos segundos en responder.
 
 El enlace y el acceso se verifican mediante pruebas automatizadas. La transmisión física debe comprobarse con un teléfono real.
 

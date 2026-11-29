@@ -6,6 +6,7 @@ import io
 import os
 import json
 import secrets
+from urllib.parse import urlparse
 import cv2
 import numpy as np
 import pandas as pd
@@ -75,7 +76,9 @@ def mobile_link():
         return None
     try:
         base = json.loads(Path(config_path).read_text(encoding='utf-8'))['url']
-        if not base.startswith('https://') or not base.endswith('.trycloudflare.com'):
+        host = urlparse(base).hostname or ''
+        allowed_hosts = ('.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.app')
+        if urlparse(base).scheme != 'https' or not any(host.endswith(domain) for domain in allowed_hosts):
             return None
         return base + '/vincular#' + app.config['MOBILE_ACCESS_KEY']
     except (OSError, ValueError, KeyError):
