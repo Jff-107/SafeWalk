@@ -2,7 +2,7 @@
 
 ## Acceso al panel y consulta de la base de datos
 
-La cuenta se guarda en la tabla `usuarios` de `outputs/safewalk.db`. Solo se almacena el nombre de usuario y un hash de la contraseña; la contraseña original nunca se guarda. Si ya existía `outputs/admin.json`, el primer inicio copia su hash a SQLite y retira ese archivo al terminar correctamente. `setup` crea la cuenta y `reset` cambia su contraseña e invalida las sesiones anteriores. La tabla `sesiones_usuario` permite cerrar sesiones también en el servidor. Tras cerrar sesión, las páginas privadas y sus API exigen volver a entrar, incluso al usar Atrás o Adelante; el navegador puede conservar su historial, pero no da acceso a la página protegida. Reinicia Flask para aplicar cambios en el código.
+Cada integrante puede tener su propia cuenta en la tabla `usuarios` de `outputs/safewalk.db`. Solo se almacena el nombre de usuario y un hash de la contraseña; la contraseña original nunca se guarda. Si ya existía `outputs/admin.json`, el primer inicio copia su hash a SQLite y retira ese archivo al terminar correctamente. Ejecuta `setup` por cada usuario nuevo; `reset` cambia únicamente la contraseña del usuario indicado e invalida sus sesiones. La tabla `sesiones_usuario` permite cerrar sesiones también en el servidor. Tras cerrar sesión, las páginas privadas y sus API exigen volver a entrar, incluso al usar Atrás o Adelante; el navegador puede conservar su historial, pero no da acceso a la página protegida. Reinicia Flask para aplicar cambios en el código. Consulta `MANUAL_USUARIOS.txt` para dar acceso al equipo.
 
 Antes de abrir el panel, crea tu usuario local desde PowerShell en la carpeta `SafeWalk`:
 

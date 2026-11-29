@@ -24,6 +24,8 @@ class SafeWalkTests(unittest.TestCase):
                         patch.object(storage, 'OUTPUT_DIR', str(self.root)),
                         patch.object(web, 'DB_PATH', self.root / 'test.db'),
                         patch.object(web, 'OUTPUTS', self.root),
+                        patch.object(web.auth, 'DB_PATH', self.root / 'test.db'),
+                        patch.object(web.auth, 'AUTH_PATH', self.root / 'admin.json'),
                         patch.dict(web.app.config, LOGIN_REQUIRED=False)]
         for item in self.patches:
             item.start()
@@ -241,7 +243,9 @@ class SafeWalkTests(unittest.TestCase):
             self.assertEqual(len(self.client.get('/api/tablas/sesiones?pagina=2').json['filas']), 1)
             self.assertEqual(self.client.get('/api/tablas/usuarios').status_code, 404)
             self.assertEqual(self.client.get('/api/tablas/sesiones?pagina=0').status_code, 400)
-            self.assertEqual(self.client.post('/logout').status_code, 302)
+            with self.client.session_transaction() as browser_session:
+                csrf_token = browser_session['csrf_token']
+            self.assertEqual(self.client.post('/logout', data={'csrf_token': csrf_token}).status_code, 302)
             self.assertEqual(self.client.get('/api/base-datos').status_code, 401)
 
     def test_mobile_key_only_grants_camera(self):
@@ -263,7 +267,7 @@ class SafeWalkTests(unittest.TestCase):
         self.assertEqual([r['peatones_frame'] for r in response.json['muestras']], [2])
         storage.guardar_metrica(4, 3, 0, 0, 10, 0, 0, current)
         self.assertEqual(len(self.client.get('/api/tendencias').json['muestras']), 2)
-        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertIn('no-store', response.headers['Cache-Control'])
 
     def test_fluid_video_does_not_wait_for_slow_inference(self):
         video = self.root / 'fluid.avi'

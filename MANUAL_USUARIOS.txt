@@ -1,0 +1,50 @@
+SAFEWALK - MANUAL PARA CREAR USUARIOS
+===================================
+
+Cada integrante puede tener su propio nombre de usuario y contraseña.
+Las cuentas se guardan en la tabla usuarios de outputs/safewalk.db.
+La contraseña se almacena como hash, no en texto visible.
+
+IMPORTANTE: Estos comandos se ejecutan en la computadora donde corre SafeWalk,
+desde una terminal PowerShell abierta en la carpeta principal del proyecto.
+No hay registro público desde el navegador. Pide acceso a la terminal de la
+computadora anfitriona a la persona encargada del proyecto.
+
+1. CREAR UNA CUENTA NUEVA
+
+   .\.venv\Scripts\python.exe -m src.auth setup
+
+   Cuando lo solicite, escribe un nombre de usuario único, por ejemplo maria.
+   Luego escribe una contraseña de 12 caracteres o más y repítela.
+   PowerShell no muestra los caracteres mientras escribes la contraseña;
+   es normal. No compartas tu contraseña por chat ni la pongas en el código.
+   Repite el mismo comando una vez por cada compañero, usando otro nombre.
+
+2. INICIAR SESIÓN
+
+   Abre el enlace de SafeWalk que te proporcionó el encargado y entra en
+   /login con el usuario y contraseña que acabas de crear. Para trabajar en
+   otro equipo, la aplicación debe conectarse al mismo servidor de SafeWalk.
+   Copiar el código a otra computadora no copia las cuentas: la base SQLite
+   outputs/safewalk.db es local y no se sube a GitHub.
+
+3. CAMBIAR UNA CONTRASEÑA
+
+   .\.venv\Scripts\python.exe -m src.auth reset
+
+   Escribe el nombre del usuario existente y su nueva contraseña dos veces.
+   Ese usuario deberá iniciar sesión de nuevo; las sesiones de los demás
+   integrantes siguen activas.
+
+4. SI APARECE UN ERROR
+
+   "Ese nombre de usuario ya existe": elige otro nombre en setup.
+   "Ese usuario no existe": revisa el nombre o utiliza setup.
+   "No se reconoce .venv": instala las dependencias del proyecto y crea el
+   entorno virtual antes de ejecutar estos comandos.
+
+Todos los usuarios creados con este método tienen acceso al mismo panel,
+reportes y acciones de SafeWalk, incluida la eliminación de análisis.
+Solo personas de confianza deben tener acceso a la terminal del servidor.
+
+Para cerrar la sesión en el navegador, pulsa "Cerrar sesión".

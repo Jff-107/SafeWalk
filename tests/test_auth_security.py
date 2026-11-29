@@ -77,6 +77,34 @@ class AuthSecurityTests(unittest.TestCase):
         self.assertFalse(auth.verify('admin', 'clave-de-prueba-123'))
         self.assertTrue(auth.verify('admin', 'nueva-clave-12345'))
 
+    def test_each_teammate_has_own_account_and_reset_only_rejects_theirs(self):
+        auth.setup('jaref', 'clave-de-jaref-123')
+        auth.setup('maria', 'clave-de-maria-123')
+        self.assertNotEqual(auth.account('jaref')['id'], auth.account('maria')['id'])
+        self.assertTrue(auth.verify('maria', 'clave-de-maria-123'))
+        self.assertFalse(auth.verify('maria', 'clave-de-jaref-123'))
+        with self.assertRaises(ValueError):
+            auth.setup('maria', 'otra-clave-12345')
+        with self.assertRaises(ValueError):
+            auth.setup('ausente', 'otra-clave-12345', reset=True)
+
+        jaref = web.app.test_client()
+        maria = web.app.test_client()
+        for client, username, password in (
+            (jaref, 'jaref', 'clave-de-jaref-123'),
+            (maria, 'maria', 'clave-de-maria-123'),
+        ):
+            self.assertEqual(client.post('/login', data={
+                'username': username, 'password': password
+            }).status_code, 302)
+            self.assertEqual(client.get('/').status_code, 200)
+
+        auth.setup('maria', 'nueva-clave-maria-123', reset=True)
+        self.assertEqual(maria.get('/').status_code, 302)
+        self.assertEqual(jaref.get('/').status_code, 200)
+        self.assertFalse(auth.verify('maria', 'clave-de-maria-123'))
+        self.assertTrue(auth.verify('maria', 'nueva-clave-maria-123'))
+
 
 if __name__ == '__main__':
     unittest.main()

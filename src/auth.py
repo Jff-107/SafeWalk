@@ -33,16 +33,18 @@ def initialize():
             usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
             expires_at TEXT NOT NULL
         )''')
-        if AUTH_PATH.exists() and not conn.execute('SELECT 1 FROM usuarios LIMIT 1').fetchone():
+        if AUTH_PATH.exists():
             saved = json.loads(AUTH_PATH.read_text(encoding='utf-8'))
             if not saved.get('username') or not saved.get('password_hash'):
                 raise ValueError('La cuenta anterior no tiene datos válidos.')
-            conn.execute('INSERT INTO usuarios (username, password_hash) VALUES (?, ?)',
-                         (saved['username'], saved['password_hash']))
+            if not conn.execute('SELECT 1 FROM usuarios WHERE username=?',
+                                (saved['username'],)).fetchone():
+                conn.execute('INSERT INTO usuarios (username, password_hash) VALUES (?, ?)',
+                             (saved['username'], saved['password_hash']))
     # Solo retirar el archivo después de confirmar que la cuenta ya está en SQLite.
     if AUTH_PATH.exists():
         saved = json.loads(AUTH_PATH.read_text(encoding='utf-8'))
-        current = account()
+        current = account(saved.get('username'))
         if current and (current['username'], current['password_hash']) == (
                 saved.get('username'), saved.get('password_hash')):
             AUTH_PATH.unlink()
@@ -61,18 +63,24 @@ def secret_key():
     return SECRET_PATH.read_text(encoding='utf-8').strip()
 
 
-def account():
-    """Lee la cuenta administradora desde SQLite, sin exponer la contraseña."""
+def account(username=None, *, user_id=None):
+    """Busca una cuenta por usuario o ID; sin filtro comprueba si hay alguna."""
     with closing(sqlite3.connect(DB_PATH, timeout=10)) as conn:
         conn.row_factory = sqlite3.Row
-        row = conn.execute('SELECT id, username, password_hash FROM usuarios LIMIT 1').fetchone()
+        if user_id is not None:
+            row = conn.execute('SELECT id, username, password_hash FROM usuarios WHERE id=?',
+                               (user_id,)).fetchone()
+        elif username is not None:
+            row = conn.execute('SELECT id, username, password_hash FROM usuarios WHERE username=?',
+                               (username,)).fetchone()
+        else:
+            row = conn.execute('SELECT id, username, password_hash FROM usuarios LIMIT 1').fetchone()
         return dict(row) if row else None
 
 
 def verify(username, password):
-    saved = account()
-    return bool(saved and secrets.compare_digest(username, saved['username'])
-                and check_password_hash(saved['password_hash'], password))
+    saved = account(username)
+    return bool(saved and check_password_hash(saved['password_hash'], password))
 
 
 def create_session(user_id):
@@ -105,28 +113,31 @@ def revoke_session(token):
 
 
 def setup(username, password, reset=False):
-    """Crea o cambia la cuenta desde la terminal local."""
+    """Crea una cuenta o cambia solo su contraseña desde la terminal local."""
     initialize()
-    if account() and not reset:
-        raise ValueError('Ya existe un usuario. Usa "reset" para cambiar la clave.')
-    if not username.strip() or len(password) < 12:
+    username = username.strip()
+    if not username or len(username) > 64 or len(password) < 12:
         raise ValueError('Escribe un usuario y una contraseña de al menos 12 caracteres.')
     with closing(sqlite3.connect(DB_PATH, timeout=10)) as conn, conn:
+        existing = conn.execute('SELECT id FROM usuarios WHERE username=?', (username,)).fetchone()
         if reset:
-            conn.execute('UPDATE usuarios SET username=?, password_hash=?',
-                         (username.strip(), generate_password_hash(password)))
-            if conn.total_changes:
-                conn.execute('DELETE FROM sesiones_usuario')
-                return
+            if not existing:
+                raise ValueError('Ese usuario no existe. Usa "setup" para crear su cuenta.')
+            conn.execute('UPDATE usuarios SET password_hash=? WHERE id=?',
+                         (generate_password_hash(password), existing[0]))
+            conn.execute('DELETE FROM sesiones_usuario WHERE usuario_id=?', (existing[0],))
+            return
+        if existing:
+            raise ValueError('Ese nombre de usuario ya existe. Elige otro.')
         conn.execute('INSERT INTO usuarios (username, password_hash) VALUES (?, ?)',
-                     (username.strip(), generate_password_hash(password)))
+                     (username, generate_password_hash(password)))
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Crear el usuario del panel SafeWalk')
+    parser = argparse.ArgumentParser(description='Crear o cambiar una cuenta del panel SafeWalk')
     parser.add_argument('action', choices=['setup', 'reset'])
     args = parser.parse_args()
-    username = input('Usuario [admin]: ').strip() or 'admin'
+    username = input('Nombre de usuario: ').strip()
     password = getpass('Contraseña (mínimo 12 caracteres): ')
     confirmation = getpass('Repite la contraseña: ')
     if password != confirmation:

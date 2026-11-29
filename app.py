@@ -62,7 +62,7 @@ def mobile_access():
         if request.path.startswith('/api/'):
             return jsonify(message='Vincula este dispositivo con el enlace de la laptop.'), 401
         return redirect('/vincular')
-    saved = auth.account()
+    saved = auth.account(user_id=session['user_id']) if session.get('user_id') else None
     version = hashlib.sha256(saved['password_hash'].encode()).hexdigest() if saved else None
     admin_access = bool(saved and session.get('admin_user') == saved['username']
                         and session.get('auth_version') == version
@@ -84,17 +84,20 @@ def mobile_access():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
-    """Autentica al administrador; la contraseña se comprueba contra un hash local."""
-    saved = auth.account()
-    if request.method == 'GET' and saved and session.get('admin_user') == saved['username'] \
-            and session.get('auth_version') == hashlib.sha256(saved['password_hash'].encode()).hexdigest() \
-            and auth.session_valid(saved['id'], session.get('login_token')):
+    """Autentica una cuenta de SQLite y crea una sesión revocable."""
+    current = auth.account(user_id=session['user_id']) if session.get('user_id') else None
+    if request.method == 'GET' and current and session.get('admin_user') == current['username'] \
+            and session.get('auth_version') == hashlib.sha256(current['password_hash'].encode()).hexdigest() \
+            and auth.session_valid(current['id'], session.get('login_token')):
         return redirect(url_for('index'))
-    if request.method == 'POST' and saved:
+    configured = bool(auth.account())
+    if request.method == 'POST' and configured:
         username = request.form.get('username', '')
         password = request.form.get('password', '')
-        if auth.verify(username, password):
+        saved = auth.account(username)
+        if saved and auth.verify(username, password):
             session.clear()
+            session['user_id'] = saved['id']
             session['admin_user'] = saved['username']
             session['auth_version'] = hashlib.sha256(saved['password_hash'].encode()).hexdigest()
             session['login_token'] = auth.create_session(saved['id'])
@@ -103,7 +106,7 @@ def login():
         flash('Usuario o contraseña incorrectos.', 'error')
     elif request.method == 'POST':
         flash('Crea primero el usuario desde PowerShell.', 'error')
-    return render_template('login.html', configured=bool(saved))
+    return render_template('login.html', configured=configured)
 
 
 @app.post('/logout')
