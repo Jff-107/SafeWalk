@@ -9,7 +9,7 @@
    if (!key) throw new Error('Escanea el QR o abre el enlace que aparece en la laptop.');
    const response = await fetch('/api/acceso', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({clave:key})});
    if (!response.ok) throw new Error((await response.json()).message);
-   location.replace(panel ? '/' : '/camara-movil');
+   location.replace(panel ? '/login' : '/camara-movil');
  } catch (error) { document.getElementById('message').textContent = error.message; }
 })();
 </script></body></html>

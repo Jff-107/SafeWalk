@@ -18,7 +18,8 @@ class ReportingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / 'records.db'
         self.patches = [patch.object(storage, 'DB_PATH', str(self.path)),
-                        patch.object(storage, 'OUTPUT_DIR', self.temp.name), patch.object(web, 'DB_PATH', self.path)]
+                        patch.object(storage, 'OUTPUT_DIR', self.temp.name), patch.object(web, 'DB_PATH', self.path),
+                        patch.dict(web.app.config, LOGIN_REQUIRED=False)]
         for item in self.patches:
             item.start()
         storage.preparar_base_datos()

@@ -43,6 +43,40 @@
   });
   document.getElementById('records-prev').addEventListener('click', () => { if (page > 1) { page--; load(); } });
   document.getElementById('records-next').addEventListener('click', () => { if (page < pages) { page++; load(); } });
+  const tableSelect = document.getElementById('database-table');
+  let tablePage = 1, tablePages = 1;
+  async function loadTable() {
+    text('database-table-message', 'Consultando tabla.');
+    try {
+      const response = await fetch(`/api/tablas/${encodeURIComponent(tableSelect.value)}?pagina=${tablePage}`, {cache:'no-store'});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.message || 'No se pudo abrir la tabla.');
+      tablePages = data.paginas;
+      const head = document.getElementById('database-table-head');
+      const body = document.getElementById('database-table-body');
+      head.replaceChildren(); body.replaceChildren();
+      const header = document.createElement('tr');
+      for (const column of data.columnas) {
+        const cell = document.createElement('th'); cell.textContent = column; header.appendChild(cell);
+      }
+      head.appendChild(header);
+      for (const row of data.filas) {
+        const tr = document.createElement('tr');
+        for (const column of data.columnas) {
+          const cell = document.createElement('td'); cell.textContent = row[column] ?? '—'; tr.appendChild(cell);
+        }
+        body.appendChild(tr);
+      }
+      text('database-table-message', `${data.total} filas en ${data.tabla}.`);
+      text('database-page', `Página ${data.pagina} de ${tablePages}`);
+      document.getElementById('database-prev').disabled = tablePage <= 1;
+      document.getElementById('database-next').disabled = tablePage >= tablePages;
+    } catch (error) { text('database-table-message', error.message); }
+  }
+  tableSelect.addEventListener('change', () => { tablePage = 1; loadTable(); });
+  document.getElementById('database-refresh').addEventListener('click', loadTable);
+  document.getElementById('database-prev').addEventListener('click', () => { if (tablePage > 1) { tablePage--; loadTable(); } });
+  document.getElementById('database-next').addEventListener('click', () => { if (tablePage < tablePages) { tablePage++; loadTable(); } });
   async function metadata() {
     try {
       const [dbResponse, sessionResponse] = await Promise.all([fetch('/api/base-datos'), fetch('/api/sesiones')]);
@@ -63,5 +97,5 @@
       select.value = selected;
     } catch (error) { text('database-status', error.message); }
   }
-  metadata(); setInterval(metadata, 15000); load();
+  metadata(); setInterval(metadata, 15000); load(); loadTable();
 })();

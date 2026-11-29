@@ -3,6 +3,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ session.get('csrf_token', '') }}">
   <title>SafeWalk | {{ page_title }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=asset_version) }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css', v=asset_version) }}">
@@ -20,6 +21,7 @@
     <a class="nav" href="{{ url_for('index') }}#registros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c0-4 16-4 16 0s-16 4-16 0v14c0 4 16 4 16 0V5 M4 12c0 4 16 4 16 0"/></svg><span>Registros</span></a>
     </nav>
     <div class="side-bottom"><span class="live-dot"></span> Panel conectado<br><small>Datos locales del proyecto</small></div>
+    <form class="logout-form" method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}"><button type="submit">Cerrar sesión</button></form>
   </aside>
   <main class="main">
     <header><div><p class="eyebrow">SAFEWALK / MONITOREO</p><h1>{{ page_title }}</h1><p class="sub">{{ 'Una vista del tránsito, las detecciones y tus análisis.' if mode == 'dashboard' else 'Detección y seguimiento del tránsito en tiempo real.' }}</p></div><div class="header-actions"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Activar modo oscuro">Modo oscuro</button><div class="status"><span class="live-dot"></span> Panel disponible</div></div></header>
@@ -31,6 +33,7 @@
       {% if mode == "video" %}
       <p class="hint">Vehículos: cajas detectadas en el fotograma analizado. Cruces: vehículos seguidos al atravesar la línea celeste, situada al 65 % de la altura.</p>
       <form class="upload-form" action="{{ url_for('upload_video') }}" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}">
         <label class="file-picker"><span class="file-icon">MP4</span><span><strong>Seleccionar video de tránsito</strong><small>MP4, AVI, MOV, MKV o WEBM · máximo 500 MB</small></span><input type="file" name="video" accept="video/mp4,video/x-msvideo,video/quicktime,video/x-matroska,video/webm" required></label>
         <label>Zona monitoreada <input name="zona" maxlength="120" placeholder="Ej. Entrada UTP"></label>
         <label>Modo <select name="quality"><option value="precise">Mayor detalle (832 px; analiza cada fotograma)</option><option value="fast">Rápido (768 px; reproducción fluida, detecciones por muestra)</option><option value="offline">Calidad original: analizar y luego reproducir (YOLO 960 px; video sin reducir)</option></select></label>
@@ -58,7 +61,7 @@
         <div class="video-screen"><img alt="Video procesado por YOLO con cajas de detección y alertas" id="processed-video"><div class="video-placeholder" id="video-placeholder"><span>▶</span><strong>Vista de análisis</strong><p>{{ "Esperando la cámara." if mode == "camera" else "Selecciona un video para iniciar el análisis." }}</p></div></div>
         <div class="video-side"><div class="data-note"><strong>Fuente actual</strong><span id="video-name">{{ p.video_name or 'Ningún video seleccionado' }}</span></div><div class="data-note"><strong>Estado</strong><span id="analysis-detail">{{ p.status }}</span></div><div class="data-note"><strong>Simulación automática de emergencias</strong><button type="button" class="primary-button" id="accident-simulation-toggle" aria-pressed="false">Activar simulación</button><span id="accident-simulation-status" role="status">Desactivada.</span><small>Se activa con solapamiento de peatón y vehículo durante 3 análisis seguidos. Solo es simulación.</small></div>
           <div class="data-note"><strong>{{ 'Reproducción / detección' if mode == 'video' else 'Rendimiento' }}</strong><span><b id="playback-fps">{{ p.display_fps }}</b> FPS de imagen · <b id="inference-fps">{{ p.fps }}</b> FPS de YOLO</span>{% if mode == 'video' %}<small>En modo rápido el video avanza de forma continua y YOLO actualiza las cajas y el conteo con las muestras que alcanza a analizar.</small>{% endif %}</div>
-          <form action="{{ url_for('stop_analysis') }}" method="post"><button id="stop-analysis" class="stop-button" type="submit" {% if not p.running %}disabled{% endif %}>■ Detener análisis</button></form><p class="hint">El video se procesa en este equipo. No cierres la terminal mientras la página esté en uso.</p></div>
+          <form action="{{ url_for('stop_analysis') }}" method="post"><input type="hidden" name="csrf_token" value="{{ session.get('csrf_token', '') }}"><button id="stop-analysis" class="stop-button" type="submit" {% if not p.running %}disabled{% endif %}>■ Detener análisis</button></form><p class="hint">El video se procesa en este equipo. No cierres la terminal mientras la página esté en uso.</p></div>
       </div>
       {% if mode == "video" %}
       <div class="playback-controls" id="video-playback-controls" aria-label="Controles del video en análisis">
@@ -71,7 +74,7 @@
         <span id="video-control-message" role="status"></span>
       </div>
       <p class="hint" id="offline-progress" hidden>Preparando el análisis completo.</p>
-      <p id="offline-result" hidden><a class="primary-button" id="offline-report-link" href="#">Reproducir resultado con fluidez</a></p>
+      <p id="offline-result" hidden><a class="primary-button" id="offline-report-link" href="#">Revisar video, gráfico y resumen</a></p>
       <p class="hint">Al avanzar o retroceder se omiten los fotogramas saltados y se reinicia el conteo de cruces del tramo actual.</p>
       {% endif %}
       {% if p.error %}<div class="notice warning">{{ p.error }}</div>{% endif %}
@@ -163,7 +166,7 @@
           if (p.offline && p.running) offlineProgress.textContent = `Analizando el video completo: ${Math.floor(p.video_position)} de ${Math.floor(p.video_duration)} segundos. El resultado estará listo al finalizar.`;
         }
         if (offlineResult) {
-          offlineResult.hidden = !p.offline || p.running || !!p.error || !p.session_id || p.status !== 'Análisis finalizado';
+          offlineResult.hidden = p.source !== 'video' || p.running || !!p.error || !p.session_id || p.status !== 'Análisis finalizado';
           if (!offlineResult.hidden) document.getElementById('offline-report-link').href = `/reportes/sesion/${p.session_id}`;
         }
         const placeholder = document.getElementById('video-placeholder');
@@ -252,6 +255,7 @@
     });
     {% endif %}
   </script>
+  <script src="{{ url_for('static', filename='security.js', v=asset_version) }}"></script>
   {% if mode == "camera" %}
   <script src="{{ url_for('static', filename='camera-transport.js', v=asset_version) }}"></script>
   <script src="{{ url_for('static', filename='camera-geometry.js', v=asset_version) }}"></script>

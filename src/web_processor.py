@@ -251,6 +251,7 @@ class WebVideoProcessor:
             os.makedirs(video_dir, exist_ok=True)
             recording_path = os.path.join(video_dir, f"sesion_{session_id}.mp4")
             recording_fps = source_fps if video_path is not None else 5
+            recording_frames = 0
             playback_start = None
             source_index = 0
             last_epoch = 0
@@ -458,6 +459,12 @@ class WebVideoProcessor:
                         raise RuntimeError("No se pudo crear el video del reporte.")
                 # Guarda un MP4 anotado para revisar después esta sesión.
                 recording.write(out)
+                # El reporte reproduce el archivo grabado, que en modo rápido
+                # contiene solo los fotogramas alcanzados por YOLO. Su tiempo
+                # se calcula con los fotogramas REALMENTE grabados, no con la
+                # hora del reloj ni con la posición del archivo de origen.
+                review_second = recording_frames / recording_fps
+                recording_frames += 1
                 if alert_level:
                     alert_text=f"ALERTA DE RIESGO {alert_level}"
                     alert_color=(0,0,255) if alert_level=="ALTO" else (0,165,255)
@@ -475,7 +482,7 @@ class WebVideoProcessor:
                 # para que el gráfico y el resumen no omitan detecciones breves.
                 if now-last_save>=1 or counts != last_saved_counts:
                     guardar_metrica(p_count,v_count,total_p,total_v,fps,medium,high,session_id,
-                                    source_index / source_fps if self.offline else None)
+                                    review_second)
                     last_save=now
                     last_saved_counts=counts
                 with self.lock:
@@ -502,8 +509,9 @@ class WebVideoProcessor:
                     delay = playback_start + source_index / source_fps - time.perf_counter()
                     if delay > 0:
                         time.sleep(min(delay, .1))
-            guardar_metrica(p_count,v_count,total_p,total_v,fps,medium,high,session_id,
-                            source_index / source_fps if self.offline else None)
+            if recording_frames:
+                guardar_metrica(p_count,v_count,total_p,total_v,fps,medium,high,session_id,
+                                (recording_frames - 1) / recording_fps)
             exportar_reportes()
             self._set_status("Análisis detenido" if self.stop_requested else "Análisis finalizado")
         except Exception as exc:

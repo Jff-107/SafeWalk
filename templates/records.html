@@ -14,4 +14,11 @@
   <div class="table-wrap"><table><thead id="records-head"></thead><tbody id="records-body"></tbody></table></div>
   <div class="records-pagination"><button id="records-prev" type="button">← Anterior</button><span id="records-page"></span><button id="records-next" type="button">Siguiente →</button></div>
   <details><summary>Qué contienen los reportes</summary><p class="hint">El ZIP incluye registros, resumen por sesión y tendencias por minuto en CSV UTF-8. Las detecciones por muestra no representan personas únicas. Los conteos de cruces son acumulados de la sesión: no sumes los valores de cada fila. Una sesión antigua sin identificación no puede atribuirse a un video concreto.</p></details>
+  <section class="database-viewer" aria-labelledby="database-viewer-title">
+    <div class="panel-head"><div><h3 id="database-viewer-title">Ver tablas SQLite</h3><p>Filas originales de la base de datos, en orden de más reciente a más antigua.</p></div>
+      <div class="database-tools"><label for="database-table">Tabla <select id="database-table"><option value="sesiones">sesiones</option><option value="metricas">metricas</option><option value="alertas">alertas</option></select></label><button id="database-refresh" type="button">Actualizar</button></div></div>
+    <p id="database-table-message" role="status">Cargando tabla.</p>
+    <div class="table-wrap"><table><thead id="database-table-head"></thead><tbody id="database-table-body"></tbody></table></div>
+    <div class="records-pagination"><button id="database-prev" type="button">Anterior</button><span id="database-page"></span><button id="database-next" type="button">Siguiente</button></div>
+  </section>
 </section>

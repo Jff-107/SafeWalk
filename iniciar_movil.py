@@ -69,6 +69,7 @@ def main():
         key = secrets.token_urlsafe(32)
         env = dict(os.environ, SAFEWALK_HOST='127.0.0.1', SAFEWALK_PORT='5050',
                    SAFEWALK_MOBILE_KEY=key, SAFEWALK_MOBILE_CONFIG=str(config),
+                   SAFEWALK_COOKIE_SECURE='1',
                    SAFEWALK_SECRET_KEY=secrets.token_hex(32))
         flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
         with (Path(directory) / 'server.log').open('w', encoding='utf-8') as log:
@@ -115,8 +116,8 @@ def main():
                 pending = config.with_suffix('.tmp')
                 pending.write_text(json.dumps({'url': public_url}), encoding='utf-8')
                 pending.replace(config)
-                print('\n1. Abre este enlace EN LA LAPTOP para ver el panel y el QR:')
-                print(f'http://127.0.0.1:5050/vincular?panel=1#{key}')
+                print('\n1. Abre el panel EN LA LAPTOP e inicia sesión para ver el QR:')
+                print('http://127.0.0.1:5050/login')
                 print('\n2. Escanea el QR del panel con el celular, o abre este enlace en él:')
                 print(f'{public_url}/vincular#{key}')
                 print('\n3. En el celular pulsa Conectar y transmitir y permite la cámara.')

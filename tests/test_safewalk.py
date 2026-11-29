@@ -23,7 +23,8 @@ class SafeWalkTests(unittest.TestCase):
         self.patches = [patch.object(storage, 'DB_PATH', str(self.root / 'test.db')),
                         patch.object(storage, 'OUTPUT_DIR', str(self.root)),
                         patch.object(web, 'DB_PATH', self.root / 'test.db'),
-                        patch.object(web, 'OUTPUTS', self.root)]
+                        patch.object(web, 'OUTPUTS', self.root),
+                        patch.dict(web.app.config, LOGIN_REQUIRED=False)]
         for item in self.patches:
             item.start()
         storage.preparar_base_datos()
@@ -219,6 +220,39 @@ class SafeWalkTests(unittest.TestCase):
             self.assertEqual(stranger.post('/api/camera/start').status_code, 401)
             self.assertEqual(stranger.get('/api/mobile/qr').status_code, 401)
 
+    def test_login_protects_panel_and_table_access(self):
+        with patch.object(web.auth, 'AUTH_PATH', self.root / 'admin.json'), \
+             patch.dict(web.app.config, LOGIN_REQUIRED=True, MOBILE_ACCESS_KEY=''):
+            web.auth.setup('admin', 'contraseña-de-prueba-larga')
+            for number in range(26):
+                storage.iniciar_sesion('video', f'prueba-{number}.mp4')
+            self.assertEqual(self.client.get('/').status_code, 302)
+            self.assertIn('/login', self.client.get('/').headers['Location'])
+            self.assertEqual(self.client.get('/api/tablas/sesiones').status_code, 401)
+            self.assertEqual(self.client.post('/login', data={'username':'admin', 'password':'incorrecta'}).status_code, 200)
+            self.assertEqual(self.client.post('/login', data={
+                'username':'admin', 'password':'contraseña-de-prueba-larga'}).status_code, 302)
+            self.assertEqual(self.client.get('/').status_code, 200)
+            response = self.client.get('/api/tablas/sesiones')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json['columnas'][0], 'id')
+            self.assertEqual(response.json['total'], 26)
+            self.assertEqual(len(response.json['filas']), 25)
+            self.assertEqual(len(self.client.get('/api/tablas/sesiones?pagina=2').json['filas']), 1)
+            self.assertEqual(self.client.get('/api/tablas/usuarios').status_code, 404)
+            self.assertEqual(self.client.get('/api/tablas/sesiones?pagina=0').status_code, 400)
+            self.assertEqual(self.client.post('/logout').status_code, 302)
+            self.assertEqual(self.client.get('/api/base-datos').status_code, 401)
+
+    def test_mobile_key_only_grants_camera(self):
+        with patch.object(web.auth, 'AUTH_PATH', self.root / 'admin.json'), \
+             patch.dict(web.app.config, LOGIN_REQUIRED=True, MOBILE_ACCESS_KEY='clave-demo'):
+            web.auth.setup('admin', 'contraseña-de-prueba-larga')
+            self.assertEqual(self.client.post('/api/acceso', json={'clave':'clave-demo'}).status_code, 200)
+            self.assertEqual(self.client.get('/camara-movil').status_code, 200)
+            self.assertEqual(self.client.get('/api/dashboard').status_code, 401)
+            self.assertEqual(self.client.get('/api/tablas/metricas').status_code, 401)
+
     def test_live_trends_only_contains_latest_session(self):
         old = storage.iniciar_sesion('video', 'anterior.mp4')
         storage.guardar_metrica(99, 1, 0, 0, 10, 0, 0, old)
@@ -258,6 +292,63 @@ class SafeWalkTests(unittest.TestCase):
         self.assertGreaterEqual(processor.frame_version, 24)
         self.assertLess(model.track.call_count, processor.frame_version / 2)
         self.assertLess(elapsed, 2.5)
+
+    def test_review_timeline_matches_saved_video_for_precise_and_fast(self):
+        video = self.root / 'timeline.avi'
+        writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'MJPG'), 10, (160, 120))
+        self.assertTrue(writer.isOpened())
+        for _ in range(12):
+            writer.write(np.zeros((120, 160, 3), dtype=np.uint8))
+        writer.release()
+        boxes = MagicMock()
+        boxes.id = None
+        boxes.__len__.return_value = 0
+        model = MagicMock()
+        model.track.return_value = [MagicMock(boxes=boxes)]
+        with patch('src.web_processor.OUTPUT_DIR', str(self.root)):
+            for fast in (False, True):
+                processor = WebVideoProcessor()
+                processor.model = model
+                processor.start(str(video), video.name, fast=fast)
+                processor.thread.join(timeout=10)
+                self.assertFalse(processor.running)
+                self.assertIsNone(processor.error)
+                report = self.client.get(f'/api/reportes/sesion/{processor.session_id}').json
+                self.assertIsNotNone(report['video'])
+                samples = report['muestras']
+                self.assertTrue(samples)
+                self.assertFalse(report['tiempo_estimado'])
+                self.assertTrue(all(row['video_segundo'] is not None for row in samples))
+                self.assertTrue(all(0 <= row['segundo'] < report['video']['duration'] for row in samples))
+                page = self.client.get(f'/reportes/sesion/{processor.session_id}')
+                self.assertEqual(page.status_code, 200)
+                self.assertIn(b'id="review-chart"', page.data)
+                self.assertIn(b'id="review-seek"', page.data)
+                self.assertIn(b'id="review-frame"', page.data)
+        offline = storage.iniciar_sesion('video_diferido', 'tercer-modo.mp4')
+        offline_page = self.client.get(f'/reportes/sesion/{offline}')
+        self.assertIn(b'id="review-chart"', offline_page.data)
+        self.assertIn(b'id="review-seek"', offline_page.data)
+        self.assertIn(b'id="review-native"', offline_page.data)
+
+    def test_older_video_report_estimates_timeline(self):
+        session_id = storage.iniciar_sesion('video', 'anterior.mp4')
+        with closing(sqlite3.connect(storage.DB_PATH)) as conn, conn:
+            for timestamp in ('2026-11-20T10:00:00', '2026-11-20T10:00:04'):
+                conn.execute('''INSERT INTO metricas(fecha_hora,peatones_frame,vehiculos_frame,
+                    peatones_cruzaron,vehiculos_cruzaron,fps,riesgo_medio_frame,riesgo_alto_frame,sesion_id)
+                    VALUES (?,1,0,0,0,10,0,0,?)''', (timestamp, session_id))
+        directory = self.root / 'videos'
+        directory.mkdir()
+        writer = cv2.VideoWriter(str(directory / f'sesion_{session_id}.mp4'),
+                                 cv2.VideoWriter_fourcc(*'mp4v'), 10, (160, 120))
+        for _ in range(5):
+            writer.write(np.zeros((120, 160, 3), dtype=np.uint8))
+        writer.release()
+        response = self.client.get(f'/api/reportes/sesion/{session_id}').json
+        self.assertTrue(response['tiempo_estimado'])
+        self.assertEqual(response['muestras'][0]['segundo'], 0)
+        self.assertAlmostEqual(response['muestras'][-1]['segundo'], .4)
 
     def test_migration_preserves_existing_records(self):
         storage.guardar_metrica(1, 2, 3, 4, 5, 0, 0)

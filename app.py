@@ -1,11 +1,13 @@
 """SafeWalk: panel web, carga de video y análisis YOLO en el navegador."""
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 import sqlite3
 import io
 import os
 import json
 import secrets
+import hashlib
 import cv2
 import numpy as np
 import pandas as pd
@@ -14,6 +16,7 @@ from werkzeug.utils import secure_filename
 from src.web_processor import processor
 from src.main import preparar_base_datos, exportar_reportes
 from src import reporting
+from src import auth
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "outputs" / "safewalk.db"
@@ -21,13 +24,17 @@ OUTPUTS = ROOT / "outputs"
 UPLOADS = ROOT / "data" / "videos" / "uploads"
 ALLOWED_EXTENSIONS = {"mp4", "avi", "mov", "mkv", "webm"}
 app = Flask(__name__)
-app.secret_key = os.environ.get("SAFEWALK_SECRET_KEY") or secrets.token_hex(32)
+app.secret_key = auth.secret_key()
+app.config['LOGIN_REQUIRED'] = True
 app.config['MOBILE_ACCESS_KEY'] = os.environ.get('SAFEWALK_MOBILE_KEY', '')
 app.config['MOBILE_CONFIG'] = os.environ.get('SAFEWALK_MOBILE_CONFIG', '')
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SAFEWALK_COOKIE_SECURE') == '1'
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB
 preparar_base_datos()
+auth.initialize()
 
 
 @app.context_processor
@@ -38,19 +45,72 @@ def asset_versions():
 
 @app.after_request
 def no_stale_camera_pages(response):
-    if response.mimetype == 'text/html' or request.path.startswith('/api/'):
-        response.headers['Cache-Control'] = 'no-store'
+    if request.endpoint != 'static':
+        response.headers['Cache-Control'] = 'no-store, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
     return response
 
 
 @app.before_request
 def mobile_access():
-    if not app.config['MOBILE_ACCESS_KEY'] or request.endpoint in {'static', 'pair_mobile', 'mobile_login'}:
+    if request.endpoint in {'static', 'pair_mobile', 'mobile_login', 'login'}:
         return None
-    if not session.get('mobile_access'):
+    if not app.config['LOGIN_REQUIRED']:
+        if not app.config['MOBILE_ACCESS_KEY'] or session.get('mobile_access'):
+            return None
         if request.path.startswith('/api/'):
             return jsonify(message='Vincula este dispositivo con el enlace de la laptop.'), 401
         return redirect('/vincular')
+    saved = auth.account()
+    version = hashlib.sha256(saved['password_hash'].encode()).hexdigest() if saved else None
+    admin_access = bool(saved and session.get('admin_user') == saved['username']
+                        and session.get('auth_version') == version
+                        and auth.session_valid(saved['id'], session.get('login_token')))
+    phone_access = bool(session.get('mobile_access') and request.endpoint in {
+        'mobile_camera', 'start_camera', 'camera_frame', 'stop_camera'
+    })
+    if admin_access or phone_access:
+        if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
+            supplied = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token', '')
+            expected = session.get('csrf_token', '')
+            if not expected or not secrets.compare_digest(expected, supplied):
+                return jsonify(message='Solicitud no autorizada. Actualiza la página e inténtalo de nuevo.'), 403
+        return None
+    if request.path.startswith('/api/'):
+        return jsonify(message='Inicia sesión en SafeWalk.'), 401
+    return redirect(url_for('login'))
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    """Autentica al administrador; la contraseña se comprueba contra un hash local."""
+    saved = auth.account()
+    if request.method == 'GET' and saved and session.get('admin_user') == saved['username'] \
+            and session.get('auth_version') == hashlib.sha256(saved['password_hash'].encode()).hexdigest() \
+            and auth.session_valid(saved['id'], session.get('login_token')):
+        return redirect(url_for('index'))
+    if request.method == 'POST' and saved:
+        username = request.form.get('username', '')
+        password = request.form.get('password', '')
+        if auth.verify(username, password):
+            session.clear()
+            session['admin_user'] = saved['username']
+            session['auth_version'] = hashlib.sha256(saved['password_hash'].encode()).hexdigest()
+            session['login_token'] = auth.create_session(saved['id'])
+            session['csrf_token'] = secrets.token_urlsafe(32)
+            return redirect(url_for('index'))
+        flash('Usuario o contraseña incorrectos.', 'error')
+    elif request.method == 'POST':
+        flash('Crea primero el usuario desde PowerShell.', 'error')
+    return render_template('login.html', configured=bool(saved))
+
+
+@app.post('/logout')
+def logout():
+    auth.revoke_session(session.get('login_token'))
+    session.clear()
+    return redirect(url_for('login'))
 
 
 @app.get('/vincular')
@@ -66,6 +126,7 @@ def mobile_login():
         return jsonify(message='Enlace inválido. Usa el QR de la laptop.'), 403
     session.clear()
     session['mobile_access'] = True
+    session['csrf_token'] = secrets.token_urlsafe(32)
     return jsonify(ok=True)
 
 
@@ -477,13 +538,6 @@ def session_report(session_id):
         rows = conn.execute("""SELECT fecha_hora, video_segundo, peatones_frame, vehiculos_frame,
             peatones_cruzaron, vehiculos_cruzaron, riesgo_medio_frame, riesgo_alto_frame, fps
             FROM metricas WHERE sesion_id=? ORDER BY id""", (session_id,)).fetchall()
-    start = datetime.fromisoformat(session_row['inicio'])
-    metrics = []
-    for row in rows:
-        item = dict(row)
-        item['segundo'] = (item['video_segundo'] if item['video_segundo'] is not None else
-                           max(0, (datetime.fromisoformat(item['fecha_hora']) - start).total_seconds()))
-        metrics.append(item)
     video_name = f"sesion_{session_id}.mp4"
     video_path = OUTPUTS / "videos" / video_name
     video_info = None
@@ -495,8 +549,29 @@ def session_report(session_id):
                           "frame_url": f"/api/reportes/sesion/{session_id}/frame",
                           "video_url": f"/reportes/video/{session_id}"}
         cap.release()
+    # Los reportes anteriores no guardaban la posición del video procesado.
+    # Distribuye sus muestras dentro de la duración real como aproximación;
+    # los reportes nuevos utilizan video_segundo y son exactos por fotograma.
+    estimated_time = any(row['video_segundo'] is None for row in rows)
+    wall_times = [datetime.fromisoformat(row['fecha_hora']) for row in rows] if estimated_time else []
+    first_time = wall_times[0] if wall_times else None
+    wall_span = (wall_times[-1] - first_time).total_seconds() if wall_times else 0
+    duration = video_info['duration'] if video_info else 0
+    last_frame_second = max(0, duration - 1 / video_info['fps']) if video_info else 0
+    metrics = []
+    for index, row in enumerate(rows):
+        item = dict(row)
+        if item['video_segundo'] is not None:
+            item['segundo'] = item['video_segundo']
+        elif video_info and len(rows) > 1:
+            fraction = ((wall_times[index] - first_time).total_seconds() / wall_span
+                        if wall_span > 0 else index / (len(rows) - 1))
+            item['segundo'] = max(0, min(last_frame_second, fraction * last_frame_second))
+        else:
+            item['segundo'] = 0
+        metrics.append(item)
     return jsonify(sesion=dict(session_row), muestras=metrics, video=video_info,
-                   resumen=read_analysis_summary(session_id=session_id))
+                   tiempo_estimado=estimated_time, resumen=read_analysis_summary(session_id=session_id))
 
 
 @app.get("/api/reportes/sesion/<int:session_id>/frame")
@@ -547,6 +622,27 @@ def database_info():
         fk_errors = len(conn.execute('PRAGMA foreign_key_check').fetchall())
     return jsonify(motor='SQLite', archivo='safewalk.db', tablas=counts, esquema=tables,
                    integridad=integrity, relaciones_invalidas=fk_errors)
+
+
+@app.get('/api/tablas/<tabla>')
+def database_table(tabla):
+    """Consulta una tabla autorizada con paginación; nunca acepta SQL del navegador."""
+    if tabla not in ('sesiones', 'metricas', 'alertas'):
+        return jsonify(message='Tabla no disponible.'), 404
+    try:
+        page = int(request.args.get('pagina', '1'))
+    except ValueError:
+        return jsonify(message='La página debe ser un número positivo.'), 400
+    if page < 1:
+        return jsonify(message='La página debe ser un número positivo.'), 400
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        columns = [row['name'] for row in conn.execute(f'PRAGMA table_info({tabla})')]
+        total = conn.execute(f'SELECT COUNT(*) FROM {tabla}').fetchone()[0]
+        rows = [dict(row) for row in conn.execute(
+            f'SELECT * FROM {tabla} ORDER BY id DESC LIMIT ? OFFSET ?', (25, (page - 1) * 25))]
+    return jsonify(tabla=tabla, columnas=columns, filas=rows, total=total,
+                   pagina=page, paginas=max(1, (total + 24) // 25))
 
 
 @app.get('/reportes/descargar')

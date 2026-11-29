@@ -1,5 +1,33 @@
 # SafeWalk — videos, cámaras y análisis de datos
 
+## Acceso al panel y consulta de la base de datos
+
+La cuenta se guarda en la tabla `usuarios` de `outputs/safewalk.db`. Solo se almacena el nombre de usuario y un hash de la contraseña; la contraseña original nunca se guarda. Si ya existía `outputs/admin.json`, el primer inicio copia su hash a SQLite y retira ese archivo al terminar correctamente. `setup` crea la cuenta y `reset` cambia su contraseña e invalida las sesiones anteriores. La tabla `sesiones_usuario` permite cerrar sesiones también en el servidor. Tras cerrar sesión, las páginas privadas y sus API exigen volver a entrar, incluso al usar Atrás o Adelante; el navegador puede conservar su historial, pero no da acceso a la página protegida. Reinicia Flask para aplicar cambios en el código.
+
+Antes de abrir el panel, crea tu usuario local desde PowerShell en la carpeta `SafeWalk`:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.auth setup
+```
+
+Si usas el entorno anterior, sustituye `.venv` por `.venv_anterior`. El comando pide usuario (puedes pulsar Enter para usar `admin`) y una contraseña de al menos 12 caracteres. Luego inicia SafeWalk y entra en `http://127.0.0.1:5000/login`. Usa **Cerrar sesión** al terminar. Si olvidaste la contraseña, ejecútalo con `reset` en lugar de `setup` y elige una nueva. No copies ni publiques la carpeta `outputs`: la base y las copias de seguridad contienen hashes de contraseñas y datos de tus análisis.
+
+Para ver los datos desde el panel, abre **Panel general → Registros → Ver tablas SQLite** y selecciona `sesiones`, `metricas` o `alertas`. Cada página muestra hasta 25 filas; pulsa **Actualizar** para ver nuevos registros durante el análisis. En la misma sección puedes consultar registros filtrados y descargar una copia completa de `outputs/safewalk.db`. El visor solo permite lectura. La tabla `sesiones` identifica cada análisis; `metricas` guarda las muestras y `alertas` las alertas, vinculadas mediante `sesion_id`.
+
+Si quieres inspeccionar las tablas directamente desde PowerShell sin instalar otro programa, abre Python con `python` y ejecuta:
+
+```python
+import sqlite3
+conexion = sqlite3.connect('outputs/safewalk.db')
+print(conexion.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall())
+print(conexion.execute('SELECT * FROM sesiones ORDER BY id DESC LIMIT 5').fetchall())
+print(conexion.execute('SELECT * FROM metricas ORDER BY id DESC LIMIT 5').fetchall())
+print(conexion.execute('SELECT * FROM alertas ORDER BY id DESC LIMIT 5').fetchall())
+conexion.close()
+```
+
+En modo celular, abre el enlace local que imprime `iniciar_movil.py`, inicia sesión y encontrarás el QR en **Cámara en vivo**. El QR permite al teléfono transmitir imágenes, pero no abre los registros ni los reportes.
+
 ## Mejoras recientes: detección y reproducción
 
 El panel separa **videos grabados** (`/videos`) y **cámara en vivo** (`/en-vivo`). Ambos usan YOLOv8 para personas, bicicletas, autos, motocicletas, buses y camiones. Las cifras de peatones y vehículos indican detecciones del último fotograma analizado; los cruces se cuentan aparte cuando una trayectoria atraviesa la línea. SQLite guarda una muestra cada segundo y también cuando cambia el conteo.
@@ -12,13 +40,13 @@ Al subir un video hay tres modos:
 | Rápido | YOLO a 768 px sobre las muestras que alcanza a procesar | Reproducción independiente de hasta 30 FPS; cajas y conteos se actualizan con cada muestra |
 | Calidad original | YOLO a 960 px, todos los fotogramas | Procesa primero y luego reproduce el MP4 anotado a la resolución original con controles nativos |
 
-En los dos primeros modos puedes pausar, reanudar, retroceder o avanzar 10 segundos y usar la barra de posición. Al saltar se reinicia el seguimiento del tramo y se omiten los fotogramas saltados. El tercer modo muestra el progreso y, al terminar, habilita **Reproducir resultado con fluidez**; el historial abre ese reporte con un reproductor HTML5. Los contadores en vivo están fuera de la imagen. La cámara adapta la resolución enviada a la calidad de la conexión y puede llegar a 960 px.
+En los dos primeros modos puedes pausar, reanudar, retroceder o avanzar 10 segundos y usar la barra de posición. Al saltar se reinicia el seguimiento del tramo y se omiten los fotogramas saltados. Al finalizar cualquiera de los tres modos aparece **Revisar video, gráfico y resumen**. La página de revisión también está disponible desde el historial y usa los mismos controles para los tres modos: el tercer modo reproduce el video H.264 en el navegador; los otros consultan los fotogramas de su MP4 mediante el servidor. Los contadores en vivo están fuera de la imagen. La cámara adapta la resolución enviada a la calidad de la conexión y puede llegar a 960 px.
 
 **Límite práctico:** el video del modo rápido puede verse fluido aunque YOLO procese menos fotogramas; sus cajas son la detección más reciente y no representan cada imagen mostrada. El modo de calidad original tarda más en producir el archivo, pero permite reproducirlo fluidamente después. Se necesita reiniciar el servidor para aplicar cambios en Python.
 
 ## Avance: persistencia SQLite y reportes pandas
 
-Cada análisis iniciado desde el panel guarda su video anotado en `outputs/videos/sesion_<id>.mp4`. En el historial, pulsa **Revisar** para abrir el video con controles de reproducción, retroceso/avance de 5 segundos y métricas sincronizadas con el tiempo del video. Los registros previos a esta función no tienen video procesado asociado.
+Cada análisis iniciado desde el panel guarda su video anotado en `outputs/videos/sesion_<id>.mp4`. En el historial, pulsa **Revisar** para abrir el video con controles de reproducción, retroceso/avance de 5 segundos y métricas sincronizadas con el tiempo del video grabado. Las sesiones nuevas guardan el segundo exacto de cada muestra en el video procesado. Las sesiones antiguas sin esta posición muestran una estimación indicada en la página, ya que no es posible recuperar la sincronización exacta del pasado. El modo rápido solo guarda los fotogramas que YOLO alcanzó a analizar, de modo que su video de revisión puede durar menos que el archivo original. Los registros previos al guardado del video no tienen video procesado asociado.
 
 **Resumen por análisis:** cada video tiene su propia sesión en SQLite. El resumen junto al video y el de su página **Revisar** usan únicamente los datos de esa sesión: máximo de personas y vehículos visibles en una muestra, cantidad de muestras con riesgo, cruces alcanzados, alertas generadas y FPS promedio. El máximo visible no equivale a personas o vehículos únicos. Al iniciar otro video el resumen comienza en cero y se actualiza mientras se guardan sus muestras.
 
@@ -73,13 +101,13 @@ El modo móvil incorpora una página ligera para el teléfono, vista previa, sel
    .venv\Scripts\python.exe iniciar_movil.py
    ```
 
-3. La terminal mostrará un enlace **para la laptop**. Ábrelo; te vinculará y mostrará el panel con el QR.
+3. La terminal mostrará un enlace **para la laptop**. Ábrelo, inicia sesión y entra en **Cámara en vivo** para ver el QR.
 4. Escanea el QR con el celular o copia en él el segundo enlace de la terminal. Ábrelo en el navegador del teléfono.
 5. Elige **Trasera**, pulsa **Conectar y transmitir** y permite el acceso a la cámara.
 6. Mantén la página abierta y el teléfono desbloqueado. Observa las detecciones en el panel de la laptop, en el puerto **5050**.
 7. Usa **Detener cámara** para finalizar la captura; `Ctrl+C` en la terminal del modo móvil cierra también el túnel y el servidor.
 
-Ambos dispositivos necesitan Internet; pueden estar en la misma Wi-Fi o en redes diferentes. El enlace HTTPS temporal usa [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Las imágenes pasan por Cloudflare para llegar a la laptop. El enlace contiene una clave aleatoria de vinculación; no lo publiques. La clave cambia al reiniciar y el panel, los reportes y las APIs del modo móvil requieren vinculación. Esto es un modo de demostración académica, sin usuarios ni roles de producción.
+Ambos dispositivos necesitan Internet; pueden estar en la misma Wi-Fi o en redes diferentes. El enlace HTTPS temporal usa [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Las imágenes pasan por Cloudflare para llegar a la laptop. El enlace contiene una clave aleatoria de vinculación; no lo publiques. La clave cambia al reiniciar y permite al celular transmitir imágenes; el panel, los reportes y sus APIs requieren iniciar sesión con usuario y contraseña. Esto es un modo de demostración académica con una cuenta administradora local.
 
 El lanzador usa `tools/cloudflared.exe` si está presente; este ejecutable no se incluye en Git. En otro equipo, instala las dependencias Python y descarga cloudflared desde su [sitio oficial](https://developers.cloudflare.com/tunnel/downloads/) o instala `Cloudflare.cloudflared` mediante winget. No se necesita abrir puertos del router ni instalar certificados en el teléfono.
 
@@ -141,7 +169,7 @@ $env:SAFEWALK_HOST = "0.0.0.0"
 python app.py
 ```
 
-Esto habilita escucha en red; no configura HTTPS ni el firewall. El servidor de desarrollo es para una demostración en red de confianza: no tiene autenticación y no debe publicarse directamente en Internet. No se ha validado aún la cámara física de la laptop ni un teléfono real.
+Esto habilita escucha en red; no configura HTTPS ni el firewall. El panel exige iniciar sesión, pero el servidor de desarrollo no debe publicarse directamente en Internet. Si lo expones mediante un túnel o proxy, usa HTTPS y protege los archivos de `outputs`. No se ha validado aún la cámara física de la laptop ni un teléfono real.
 
 ### Verificación automatizada
 
